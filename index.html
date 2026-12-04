@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#111114">
 <script id="tvboot">(function(){var h=document.documentElement,ua=navigator.userAgent||'';
 var tv=/[?&]tv=1/.test(location.search)||/MovieRouletteTV/.test(ua);if(tv)h.classList.add('tv');
-function fit(){var w=innerWidth,H=innerHeight,on=tv||(w>=900&&w/H>=1.3);h.classList.toggle('stage',on);h.style.setProperty('--z',on?Math.min(w/1280,H/720):1)}
+function fit(){var a=document.activeElement;if(tv&&a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&!a.readOnly)return;var w=innerWidth,H=innerHeight,on=tv||(w>=900&&w/H>=1.3);h.classList.toggle('stage',on);h.style.setProperty('--z',on?Math.min(w/1280,H/720):1)}
 fit();addEventListener('resize',fit)})();</script>
 <title>Movie Roulette</title>
 <style>
@@ -187,8 +187,7 @@ html.stage .field{margin:0 0 9px}
  <div class="field"><label for="genre">Genere</label><select id="genre"><option value="">Tutti i generi</option></select></div>
  <div class="field"><div class="label-row"><label>Anni</label><label class="allbox"><input type="checkbox" id="yearAll" checked> Tutte</label></div>
   <div class="two"><div><span class="sub">Min.</span><select id="yearMin" aria-label="Decade minima" disabled></select></div><div><span class="sub">Max.</span><select id="yearMax" aria-label="Decade massima" disabled></select></div></div></div>
- <div class="field"><label>Durata (minuti)</label><div class="two"><input id="runtimeMin" type="number" min="0" placeholder="Min"><input id="runtimeMax" type="number" min="0" placeholder="Max"></div></div>
- <div class="field"><label for="country">Paese</label><select id="country"><option value="">Tutti i paesi</option></select></div>
+ <div class="field"><label for="runtimeMax">Durata</label><select id="runtimeMax"><option value="">Qualsiasi</option><option value="40">Massimo 40 minuti</option><option value="90">Massimo 90 minuti</option><option value="105">Massimo 105 minuti</option><option value="120">Massimo 120 minuti</option><option value="150">Massimo 150 minuti</option><option value="180">Massimo 180 minuti</option></select></div>
  <div class="status" id="matches">1.265 titoli disponibili</div>
  <button class="secondary listbtn" id="showList" type="button">Mostra la lista</button>
 </aside>
@@ -300,13 +299,10 @@ function activeFilms(){
 FILMS.length=0;FILMS.push(...activeFilms());
 const $ = id => document.getElementById(id);
 function buildFilterOptions(){
- const keepGenre=$('genre').value,keepC=$('country').value;
+ const keepGenre=$('genre').value;
  const genres=[...new Set(FILMS.flatMap(f=>f.genres||[]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'it'));
- const countries=[...new Set(FILMS.flatMap(f=>Array.isArray(f.country)?f.country:(f.country?[f.country]:[])))].sort((a,b)=>a.localeCompare(b,'it'));
  $('genre').innerHTML='<option value="">Tutti i generi</option>'+genres.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('');
  $('genre').value=keepGenre;
- $('country').innerHTML='<option value="">Tutti i paesi</option>'+countries.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
- $('country').value=keepC;
  $('totalCount').textContent=`${FILMS.length.toLocaleString('it-IT')} VOCI`;
  const fc=$('footCount');if(fc)fc.textContent=FILMS.length.toLocaleString('it-IT');
 }
@@ -314,15 +310,13 @@ buildFilterOptions();
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function filtered(){
  const q=$('q').value.trim().toLocaleLowerCase('it');
- const g=$('genre').value,r0=val('runtimeMin'),r1=val('runtimeMax'),country=$('country').value;
+ const g=$('genre').value,r1=val('runtimeMax');
  const yAll=$('yearAll').checked,y0=yAll?null:val('yearMin'),y1=yAll?null:val('yearMax');
  return FILMS.filter(f=>{
   const hay=[f.title,f.originalTitle,...(f.directors||[])].join(' ').toLocaleLowerCase('it');
-  const fc=Array.isArray(f.country)?f.country:(f.country?[f.country]:[]);
   return (!q||hay.includes(q))&&(!g||(f.genres||[]).includes(g))&&
    (y0===null||f.year>=y0)&&(y1===null||f.year<=y1)&&
-   (r0===null||f.runtimeMinutes>=r0)&&(r1===null||f.runtimeMinutes<=r1)&&
-   (!country||fc.includes(country));
+   (r1===null||(f.runtimeMinutes!=null&&f.runtimeMinutes<=r1));
  });
 }
 function val(id){const x=$(id).value;return x===''?null:Number(x)}
@@ -972,16 +966,7 @@ $('yearMax').addEventListener('input',()=>{const b=Number($('yearMax').value)-9;
 /* ---------- Modalità TV: telecomando (frecce + OK + Indietro) ---------- */
 const TV=document.documentElement.classList.contains('tv');
 if(TV){
- // i campi numerici della durata diventano scelte da lista (niente tastiera a schermo)
- const toSelect=(id,opts)=>{
-  const sel=document.createElement('select');sel.id=id;
-  sel.innerHTML=opts.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
-  $(id).replaceWith(sel);
- };
- const any=['','Qualsiasi'];
- toSelect('runtimeMin',[['','Min.'],[60,'Almeno 60 min'],[90,'Almeno 90 min'],[120,'Almeno 2 ore'],[150,'Almeno 2 ore e mezza']]);
- toSelect('runtimeMax',[['','Max.'],[40,'Al massimo 40 min'],[90,'Al massimo 90 min'],[120,'Al massimo 2 ore'],[150,'Al massimo 2 ore e mezza'],[180,'Al massimo 3 ore']]);
- const TITLES={archive:'Archivio',genre:'Genere',country:'Paese',yearMin:'Decade minima',yearMax:'Decade massima',runtimeMin:'Durata minima',runtimeMax:'Durata massima',sort:'Ordina per',fType:'Tipologia'};
+ const TITLES={archive:'Archivio',genre:'Genere',yearMin:'Decade minima',yearMax:'Decade massima',runtimeMax:'Durata massima',sort:'Ordina per',fType:'Tipologia'};
 
  // scelta da lista (al posto del menu nativo)
  let chooserFor=null;
@@ -1025,9 +1010,9 @@ if(TV){
   if(!cur||cur===document.body||!root.contains(cur)){items[0].focus();return}
   const a=rectOf(cur),ax=a.left+a.width/2,ay=a.top+a.height/2;
   const horiz=dir==='ArrowLeft'||dir==='ArrowRight';
-  const run=strict=>{
+  const run=(strict,pool)=>{
    let best=null,bs=Infinity;
-   for(const el of items){
+   for(const el of pool){
     if(el===cur)continue;
     const r=rectOf(el),bx=r.left+r.width/2,by=r.top+r.height/2;
     let ok,prim,sec;
@@ -1043,7 +1028,14 @@ if(TV){
    }
    return best;
   };
-  const best=run(true)||(horiz?null:run(false));
+  if(dir==='ArrowRight'&&cur.closest('.filters')){
+   // dai filtri: se non c'è altro a destra dentro la colonna, si va direttamente a "Un altro film"
+   const inside=run(true,items.filter(el=>el.closest('.filters')));
+   if(inside){inside.focus();return}
+   const an=$('another');
+   if(an&&isVisible(an)){an.focus();return}
+  }
+  const best=run(true,items)||(horiz?null:run(false,items));
   if(best)best.focus();
  };
  document.addEventListener('focusin',e=>{
@@ -1052,22 +1044,32 @@ if(TV){
   el.scrollIntoView({block:big?'center':'nearest',inline:'nearest'});
  });
 
+ // tastiera a schermo: i campi di testo si aprono solo premendo OK (e non quando ci passi sopra)
+ const isText=el=>!!el&&(el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&/^(text|search|password|url|email)$/.test(el.type)));
+ const kb=(fn)=>{try{window.AndroidTV&&window.AndroidTV[fn]&&window.AndroidTV[fn]()}catch(e){}};
+ let switching=false;
+ document.querySelectorAll('input,textarea').forEach(el=>{if(isText(el))el.readOnly=true});
+ const startEdit=el=>{switching=true;el.readOnly=false;el.blur();el.focus();switching=false;try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}setTimeout(()=>kb('showKeyboard'),60)};
+ const stopEdit=el=>{el.readOnly=true;kb('hideKeyboard')};
+ document.addEventListener('focusout',e=>{if(!switching&&isText(e.target)&&!e.target.readOnly)stopEdit(e.target)});
+
  // tasti del telecomando
  document.addEventListener('keydown',e=>{
   const k=e.key,el=document.activeElement;
   if(k==='ArrowUp'||k==='ArrowDown'||k==='ArrowLeft'||k==='ArrowRight'){
-   if(el&&(el.type==='text'||el.type==='search')){
+   if(isText(el)&&!el.readOnly){
     if(k==='ArrowLeft'&&el.selectionStart>0)return;
     if(k==='ArrowRight'&&el.selectionEnd<el.value.length)return;
    }
    e.preventDefault();moveFocus(k);return;
   }
   if(k==='Enter'||k==='Select'||e.keyCode===23){
+   if(isText(el)){e.preventDefault();if(el.readOnly)startEdit(el);else stopEdit(el);return}
    if(el&&el.tagName==='SELECT'){e.preventDefault();openChooser(el);return}
    if(el&&el.type==='checkbox'){e.preventDefault();el.click();return}
    return;
   }
-  const inField=el&&(el.type==='text'||el.type==='search'||el.tagName==='TEXTAREA');
+  const inField=isText(el)&&!el.readOnly;
   if(k==='Escape'||(k==='Backspace'&&!inField)){e.preventDefault();window.tvBack()}
  });
 
@@ -1101,10 +1103,10 @@ if(TV){
  };
  window.tvInit=focusDefault;
 }
-['q','genre','yearAll','yearMin','yearMax','runtimeMin','runtimeMax','country'].forEach(id=>$(id).addEventListener('input',updateCount));
+['q','genre','yearAll','yearMin','yearMax','runtimeMax'].forEach(id=>$(id).addEventListener('input',updateCount));
 $('spin').addEventListener('click',event=>{event.preventDefault();draw(false);});
 $('another').addEventListener('click',event=>{event.preventDefault();draw(true);});
-$('reset').addEventListener('click',()=>{['q','runtimeMin','runtimeMax'].forEach(id=>$(id).value='');$('country').value='';$('genre').value='';$('yearAll').checked=true;$('yearMin').value=1890;$('yearMax').value=2029;syncYearUI();updateCount()});
+$('reset').addEventListener('click',()=>{$('q').value='';$('runtimeMax').value='';$('genre').value='';$('yearAll').checked=true;$('yearMin').value=1890;$('yearMax').value=2029;syncYearUI();updateCount()});
 $('showList').addEventListener('click',()=>openList('filters'));
 $('sort').addEventListener('change',e=>{sortKey=e.target.value;listShown=PAGE;renderList()});
 $('more').addEventListener('click',()=>{listShown+=PAGE;renderList()});
