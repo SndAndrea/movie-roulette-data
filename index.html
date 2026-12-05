@@ -180,6 +180,13 @@ html.tv .sortbox select{font-size:17px;padding:10px 14px}
 #syncBtn[disabled]{opacity:.75}
 html.tv #tabs,html.tv .nottv{display:none!important}
 html.stage .field{margin:0 0 9px}
+/* Smartphone: logo in alto, pulsanti su una riga sotto, ben distanziati */
+@media(max-width:640px){
+ html:not(.stage) .top{flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:18px}
+ html:not(.stage) .top-right{width:100%;justify-content:flex-start;gap:10px}
+ html:not(.stage) .top-right .count{display:none}
+ html:not(.stage) .top-right .secondary.small{padding:9px 15px}
+}
 </style>
 </head>
 <body>
@@ -194,6 +201,7 @@ html.stage .field{margin:0 0 9px}
  <div class="field"><div class="label-row"><label>Anni</label><label class="allbox"><input type="checkbox" id="yearAll" checked> Tutte</label></div>
   <div class="two"><div><span class="sub">Min.</span><select id="yearMin" aria-label="Decade minima" disabled></select></div><div><span class="sub">Max.</span><select id="yearMax" aria-label="Decade massima" disabled></select></div></div></div>
  <div class="field"><label for="runtimeMax">Durata</label><select id="runtimeMax"><option value="">Qualsiasi</option><option value="40">Massimo 40 minuti</option><option value="90">Massimo 90 minuti</option><option value="105">Massimo 105 minuti</option><option value="120">Massimo 120 minuti</option><option value="150">Massimo 150 minuti</option><option value="180">Massimo 180 minuti</option></select></div>
+ <div class="field"><label for="country">Paese</label><select id="country"><option value="">Tutti i paesi</option></select></div>
  <div class="status" id="matches">1.265 titoli disponibili</div>
  <button class="secondary listbtn" id="showList" type="button">Mostra la lista</button>
 </aside>
@@ -313,16 +321,29 @@ function buildFilterOptions(){
  const fc=$('footCount');if(fc)fc.textContent=FILMS.length.toLocaleString('it-IT');
 }
 buildFilterOptions();
+// Paese: solo i paesi che nel catalogo originale ("1001 movies") hanno almeno 10 film
+const COUNTRY_MIN_FILMS=10;
+function buildCountryOptions(){
+ const n=new Map();
+ BASE.forEach(f=>(Array.isArray(f.country)?f.country:[]).forEach(c=>n.set(c,(n.get(c)||0)+1)));
+ const list=[...n].filter(([c,k])=>k>=COUNTRY_MIN_FILMS).map(([c])=>c).sort((a,b)=>a.localeCompare(b,'it'));
+ const keep=$('country').value;
+ $('country').innerHTML='<option value="">Tutti i paesi</option>'+list.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+ $('country').value=keep;
+}
+buildCountryOptions();
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function filtered(){
  const q=$('q').value.trim().toLocaleLowerCase('it');
- const g=$('genre').value,r1=val('runtimeMax');
+ const g=$('genre').value,r1=val('runtimeMax'),country=$('country').value;
  const yAll=$('yearAll').checked,y0=yAll?null:val('yearMin'),y1=yAll?null:val('yearMax');
  return FILMS.filter(f=>{
   const hay=[f.title,f.originalTitle,...(f.directors||[])].join(' ').toLocaleLowerCase('it');
+  const fc=Array.isArray(f.country)?f.country:(f.country?[f.country]:[]);
   return (!q||hay.includes(q))&&(!g||(f.genres||[]).includes(g))&&
    (y0===null||f.year>=y0)&&(y1===null||f.year<=y1)&&
-   (r1===null||(f.runtimeMinutes!=null&&f.runtimeMinutes<=r1));
+   (r1===null||(f.runtimeMinutes!=null&&f.runtimeMinutes<=r1))&&
+   (!country||fc.includes(country));
  });
 }
 function val(id){const x=$(id).value;return x===''?null:Number(x)}
@@ -972,7 +993,7 @@ $('yearMax').addEventListener('input',()=>{const b=Number($('yearMax').value)-9;
 /* ---------- Modalità TV: telecomando (frecce + OK + Indietro) ---------- */
 const TV=document.documentElement.classList.contains('tv');
 if(TV){
- const TITLES={archive:'Archivio',genre:'Genere',yearMin:'Decade minima',yearMax:'Decade massima',runtimeMax:'Durata massima',sort:'Ordina per',fType:'Tipologia'};
+ const TITLES={archive:'Archivio',genre:'Genere',country:'Paese',yearMin:'Decade minima',yearMax:'Decade massima',runtimeMax:'Durata massima',sort:'Ordina per',fType:'Tipologia'};
 
  // scelta da lista (al posto del menu nativo)
  let chooserFor=null;
@@ -1050,14 +1071,35 @@ if(TV){
   el.scrollIntoView({block:big?'center':'nearest',inline:'nearest'});
  });
 
- // tastiera a schermo: i campi di testo si aprono solo premendo OK (e non quando ci passi sopra)
+ // tastiera a schermo: i campi di testo si modificano solo premendo OK (e non quando ci passi sopra)
  const isText=el=>!!el&&(el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&/^(text|search|password|url|email)$/.test(el.type)));
- const kb=(fn)=>{try{window.AndroidTV&&window.AndroidTV[fn]&&window.AndroidTV[fn]()}catch(e){}};
- let switching=false;
+ const bridge=(fn,...a)=>{try{const b=window.AndroidTV;if(b&&typeof b[fn]==='function'){b[fn](...a);return true}}catch(e){}return false};
+ const labelOf=el=>String(((el.closest('.field')&&el.closest('.field').querySelector('label'))||{}).textContent||'Testo').trim();
+ let lastText=null,switching=false;
  document.querySelectorAll('input,textarea').forEach(el=>{if(isText(el))el.readOnly=true});
- const startEdit=el=>{switching=true;el.readOnly=false;el.blur();el.focus();switching=false;try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}setTimeout(()=>kb('showKeyboard'),60)};
- const stopEdit=el=>{el.readOnly=true;kb('hideKeyboard')};
- document.addEventListener('focusout',e=>{if(!switching&&isText(e.target)&&!e.target.readOnly)stopEdit(e.target)});
+ // nell'app Android la digitazione passa da una finestrella nativa con la tastiera della TV: il risultato torna qui
+ window.__promptResult=v=>{
+  const el=lastText;if(!el)return;
+  el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));
+  bridge('textFocus',labelOf(el),el.value);
+ };
+ const startEdit=el=>{
+  lastText=el;
+  if(bridge('promptText',labelOf(el),el.value))return;
+  // ripiego (browser): il campo diventa modificabile e, se c'è, si chiede la tastiera all'app
+  switching=true;el.readOnly=false;el.blur();el.focus();switching=false;
+  try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}
+  setTimeout(()=>bridge('showKeyboard'),60);
+ };
+ const stopEdit=el=>{el.readOnly=true;bridge('hideKeyboard')};
+ // l'app Android sa quando il cursore è su un campo di testo (così intercetta OK a livello di sistema)
+ document.addEventListener('focusin',e=>{if(isText(e.target)){lastText=e.target;bridge('textFocus',labelOf(e.target),e.target.value)}});
+ document.addEventListener('focusout',e=>{
+  if(!isText(e.target))return;
+  bridge('textBlur');
+  if(!switching&&!e.target.readOnly)stopEdit(e.target);
+ });
+ document.addEventListener('click',e=>{const el=e.target;if(isText(el)&&el.readOnly)startEdit(el)});
 
  // tasti del telecomando
  document.addEventListener('keydown',e=>{
@@ -1109,10 +1151,10 @@ if(TV){
  };
  window.tvInit=focusDefault;
 }
-['q','genre','yearAll','yearMin','yearMax','runtimeMax'].forEach(id=>$(id).addEventListener('input',updateCount));
+['q','genre','yearAll','yearMin','yearMax','runtimeMax','country'].forEach(id=>$(id).addEventListener('input',updateCount));
 $('spin').addEventListener('click',event=>{event.preventDefault();draw(false);});
 $('another').addEventListener('click',event=>{event.preventDefault();draw(true);});
-$('reset').addEventListener('click',()=>{$('q').value='';$('runtimeMax').value='';$('genre').value='';$('yearAll').checked=true;$('yearMin').value=1890;$('yearMax').value=2029;syncYearUI();updateCount()});
+$('reset').addEventListener('click',()=>{$('q').value='';$('runtimeMax').value='';$('genre').value='';$('country').value='';$('yearAll').checked=true;$('yearMin').value=1890;$('yearMax').value=2029;syncYearUI();updateCount()});
 $('showList').addEventListener('click',()=>openList('filters'));
 $('sort').addEventListener('change',e=>{sortKey=e.target.value;listShown=PAGE;renderList()});
 $('more').addEventListener('click',()=>{listShown+=PAGE;renderList()});
